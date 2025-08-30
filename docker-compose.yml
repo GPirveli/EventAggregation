@@ -1,0 +1,118 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports: ["5672:5672", "15672:15672"]
+    environment:
+      - RABBITMQ_DEFAULT_USER=guest
+      - RABBITMQ_DEFAULT_PASS=guest
+
+  mongo:
+    image: mongo:7
+    ports: ["27017:27017"]
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+
+  postgres:
+    image: postgres:16
+    environment:
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=points
+    ports: ["5432:5432"]
+
+  aggregator:
+    build: ./src/Aggregator
+    environment:
+      - RabbitMq:HostName=rabbitmq
+      - RabbitMq:UserName=guest
+      - RabbitMq:Password=guest
+      - RabbitMq:EventsQueue=events.raw
+      - RabbitMq:ConfigQueue=aggregation.config
+      - RabbitMq:PointsQueue=aggregation.points
+      - Mongo:ConnectionString=mongodb://mongo:27017
+      - Mongo:Database=aggregation
+      - Mongo:ConfigCollection=configs
+      - Redis:ConnectionString=redis:6379
+      - Redis:RemainderKeyPrefix=agg:rem
+      - ASPNETCORE_URLS=http://+:8080
+    depends_on: [rabbitmq, mongo, redis]
+    ports: ["9282:8080"]
+
+  subscriber:
+    build: ./src/Subscriber
+    environment:
+      - RabbitMq:HostName=rabbitmq
+      - RabbitMq:UserName=guest
+      - RabbitMq:Password=guest
+      - RabbitMq:PointsQueue=aggregation.points
+      - SubscriberStore:PostgresConnection=Host=postgres;Username=postgres;Password=postgres;Database=points
+      - SubscriberStore:TableName=points_awarded
+      - SubscriberStore:MaxRows=100
+      - Redis:ConnectionString=redis:6379
+      - Redis:RemainderKeyPrefix=agg:rem
+      - ASPNETCORE_URLS=http://+:8080
+    depends_on: [rabbitmq, postgres, redis]
+    ports: ["9283:8080"]
+
+  shopapi:
+    build: ./src/ShopAPI
+    environment:
+      - RabbitMq:HostName=rabbitmq
+      - RabbitMq:UserName=guest
+      - RabbitMq:Password=guest
+      - RabbitMq:EventsQueue=events.raw
+      - RabbitMq:ConfigQueue=aggregation.config
+      - RabbitMq:PointsQueue=aggregation.points
+      - Producer:ServiceName=ShopAPI
+      - Producer:AllowedEventTypes:0=Purchase
+      - Producer:AllowedEventTypes:1=TopUp
+      - Producer:AllowedChannels:0=web
+      - Producer:AllowedChannels:1=app
+      - Producer:AllowedChannels:2=store
+      - Producer:AllowedCountries:0=GE
+      - Producer:AllowedCountries:1=DE
+      - Producer:AllowedCountries:2=ES
+      - Producer:AllowedCountries:3=US
+      - SampleConfig:Owner=owner@company.local
+      - SampleConfig:SubscriberServiceName=Subscriber
+      - SampleConfig:SubscriberKey=retail-loyalty
+      - SampleConfig:EventType=Purchase
+      - SampleConfig:Filters:country=GE
+      - SampleConfig:Filters:channel=web
+      - SampleConfig:ThresholdAmount=50
+      - SampleConfig:PointsPerThreshold=1
+      - ASPNETCORE_URLS=http://+:8080
+    depends_on: [rabbitmq]
+    ports: ["9280:8080"]
+
+  walletapi:
+    build: ./src/WalletAPI
+    environment:
+      - RabbitMq:HostName=rabbitmq
+      - RabbitMq:UserName=guest
+      - RabbitMq:Password=guest
+      - RabbitMq:EventsQueue=events.raw
+      - RabbitMq:ConfigQueue=aggregation.config
+      - RabbitMq:PointsQueue=aggregation.points
+      - Producer:ServiceName=WalletAPI
+      - Producer:AllowedEventTypes:0=Purchase
+      - Producer:AllowedEventTypes:1=TopUp
+      - Producer:AllowedChannels:0=web
+      - Producer:AllowedChannels:1=app
+      - Producer:AllowedChannels:2=store
+      - Producer:AllowedCountries:0=GE
+      - Producer:AllowedCountries:1=DE
+      - Producer:AllowedCountries:2=ES
+      - Producer:AllowedCountries:3=US
+      - SampleConfig:Owner=owner@company.local
+      - SampleConfig:SubscriberServiceName=Subscriber
+      - SampleConfig:SubscriberKey=retail-loyalty
+      - SampleConfig:EventType=TopUp
+      - SampleConfig:Filters:country=GE
+      - SampleConfig:Filters:channel=app
+      - SampleConfig:ThresholdAmount=100
+      - SampleConfig:PointsPerThreshold=2
+      - ASPNETCORE_URLS=http://+:8080
+    depends_on: [rabbitmq]
+    ports: ["9281:8080"]
